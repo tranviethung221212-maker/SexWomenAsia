@@ -1,0 +1,201 @@
+# SexWomenAsia <!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bảng Ảnh Cộng Đồng</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px 16px 64px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 1.75rem; margin-bottom: 6px; }
+    .sub { color: var(--muted); font-size: 0.95rem; margin-bottom: 20px; }
+
+    .upload-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    input, button {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    button {
+      background: var(--accent);
+      color: #06202e;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    #status { font-size: 0.9rem; color: var(--muted); min-height: 20px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .card img {
+      width: 100%;
+      height: 220px;
+      object-fit: cover;
+      display: block;
+      background: #0b1220;
+    }
+    .meta { padding: 12px 14px; }
+    .author { font-weight: 700; font-size: 0.95rem; }
+    .caption { color: var(--muted); font-size: 0.9rem; margin-top: 4px; word-break: break-word; }
+
+    @media (max-width: 640px) {
+      .row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Góc Ảnh Cộng Đồng</h1>
+    <p class="sub">Mọi người có thể tải ảnh lên và xem chung trên trang này.</p>
+
+    <form class="upload-box" id="uploadForm">
+      <div class="row">
+        <input type="text" id="author" placeholder="Tên của bạn (tuỳ chọn)" maxlength="40" />
+        <input type="file" id="photo" accept="image/*" required />
+      </div>
+      <input type="text" id="caption" placeholder="Chú thích ngắn..." maxlength="160" />
+      <button type="submit" id="submitBtn">Đăng ảnh</button>
+      <div id="status"></div>
+    </form>
+
+    <div class="grid" id="gallery"></div>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    // 1. Điền thông tin miễn phí của bạn vào đây:
+    const CLOUDINARY_CLOUD_NAME = "YOUR_CLOUD_NAME";
+    const CLOUDINARY_UPLOAD_PRESET = "YOUR_UNSIGNED_PRESET";
+    const SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR_ANON_KEY";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const gallery = document.getElementById("gallery");
+    const statusEl = document.getElementById("status");
+    const submitBtn = document.getElementById("submitBtn");
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadPosts() {
+      const { data, error } = await supabase
+        .from("posts")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(60);
+
+      if (error) {
+        setStatus("Chưa kết nối được database. Hãy kiểm tra cấu hình Supabase.");
+        return;
+      }
+
+      gallery.innerHTML = (data || []).map((p) => `
+        <article class="card">
+          <img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.caption || "Ảnh")}" loading="lazy" />
+          <div class="meta">
+            <div class="author">${escapeHtml(p.author || "Ẩn danh")}</div>
+            <div class="caption">${escapeHtml(p.caption || "")}</div>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    async function uploadToCloudinary(file) {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+        { method: "POST", body: fd }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.secure_url) {
+        throw new Error(json.error?.message || "Upload ảnh thất bại");
+      }
+      return json.secure_url;
+    }
+
+    document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = document.getElementById("photo").files[0];
+      const author = document.getElementById("author").value.trim() || "Ẩn danh";
+      const caption = document.getElementById("caption").value.trim();
+
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        setStatus("Ảnh tối đa 8MB.");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      setStatus("Đang tải ảnh lên...");
+
+      try {
+        const imageUrl = await uploadToCloudinary(file);
+        const { error } = await supabase.from("posts").insert([
+          { author, caption, image_url: imageUrl }
+        ]);
+        if (error) throw error;
+
+        e.target.reset();
+        setStatus("Đăng ảnh thành công!");
+        await loadPosts();
+      } catch (err) {
+        setStatus("Lỗi: " + err.message);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    loadPosts();
+  </script>
+</body>
+</html>
